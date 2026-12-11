@@ -780,9 +780,9 @@ def generate():
             BORDER,
             1
         )
-
-        payment_cn = "请扫描此二维码完成付款"
-        payment_en = "Please scan this QR code to make payment."
+        
+        payment_cn = "请扫描此 KPay 二维码完成付款"
+        payment_en = "Please scan this KPay QR code to make payment."
 
         payment_cn_lines = wrap_text(
             draw,
