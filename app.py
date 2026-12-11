@@ -1,3 +1,4 @@
+
 from flask import Flask, render_template, request, jsonify
 from PIL import Image, ImageDraw, ImageFont
 from datetime import datetime
@@ -9,380 +10,761 @@ import os
 app = Flask(__name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FONT_DIR = os.path.join(BASE_DIR, "static", "fonts")
 
-# Font files are expected inside: static/fonts/
-# NotoSansSC-Regular.ttf supports the Chinese shop name.
-FONT_PATH = os.path.join(BASE_DIR, "static", "fonts", "NotoSansSC-Regular.ttf")
-
-# Optional: add CormorantGaramond-SemiBold.ttf to static/fonts/
-# If it is not present, the English shop name uses the Noto Sans fallback.
-SERIF_FONT_PATH = os.path.join(
-    BASE_DIR, "static", "fonts", "CormorantGaramond-SemiBold.ttf"
+# Font files
+CHINESE_FONT_PATH = os.path.join(
+    FONT_DIR, "NotoSansSC-Regular.ttf"
 )
 
+SERIF_FONT_PATH = os.path.join(
+    FONT_DIR, "CormorantGaramond-SemiBold.ttf"
+)
 
-@app.route('/')
-def home():
-    return render_template('index.html')
+# ---------------------------------------------------------
+# LUXURY CAPPUCCINO COLOR PALETTE
+# ---------------------------------------------------------
 
+COLORS = {
+    "background": "#FFFCF7",
+    "paper": "#FFFEFB",
+    "espresso": "#3B2A22",
+    "coffee": "#624638",
+    "muted": "#917B6D",
+    "champagne": "#B69A79",
+    "border": "#E5D9CC",
+    "soft_border": "#F0E8DE",
+    "table_header": "#F3ECE2",
+    "row_alt": "#FAF6F0",
+    "white": "#FFFFFF",
+}
+
+
+# ---------------------------------------------------------
+# FONT HELPERS
+# ---------------------------------------------------------
 
 def load_font(size, preferred_path=None):
-    """Load a bundled TrueType font, with a safe Pillow fallback."""
-    font_path = preferred_path if preferred_path and os.path.exists(preferred_path) else FONT_PATH
+    """Load a font with a safe fallback."""
 
-    if os.path.exists(font_path):
-        try:
-            return ImageFont.truetype(font_path, size)
-        except OSError:
-            pass
+    paths = []
 
-    # Pillow's default font is a last-resort fallback.
+    if preferred_path:
+        paths.append(preferred_path)
+
+    paths.extend([
+        CHINESE_FONT_PATH,
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"
+    ])
+
+    for path in paths:
+        if path and os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size)
+            except OSError:
+                continue
+
     return ImageFont.load_default()
 
 
+def text_width(draw, text, font):
+    return draw.textlength(str(text), font=font)
+
+
 def centered_text(draw, text, center_x, y, font, fill):
-    """Draw text centered horizontally."""
-    bbox = draw.textbbox((0, 0), text, font=font)
-    text_width = bbox[2] - bbox[0]
-    draw.text((center_x - text_width / 2, y), text, fill=fill, font=font)
+    width = text_width(draw, text, font)
+    draw.text(
+        (center_x - width / 2, y),
+        text,
+        font=font,
+        fill=fill
+    )
 
 
-@app.route('/generate', methods=['POST'])
+def right_text(draw, text, right_x, y, font, fill):
+    width = text_width(draw, text, font)
+    draw.text(
+        (right_x - width, y),
+        text,
+        font=font,
+        fill=fill
+    )
+
+
+def wrap_text(draw, text, font, max_width):
+    """Wrap text without allowing it to overflow its column."""
+
+    text = str(text)
+    if not text:
+        return ["-"]
+
+    lines = []
+    current_line = ""
+
+    for character in text:
+        candidate = current_line + character
+
+        if text_width(draw, candidate, font) <= max_width:
+            current_line = candidate
+        else:
+            if current_line:
+                lines.append(current_line.rstrip())
+
+            current_line = character.lstrip()
+
+    if current_line:
+        lines.append(current_line)
+
+    return lines or ["-"]
+
+
+def draw_lines(draw, lines, x, y, font, fill, line_height):
+    for line in lines:
+        draw.text(
+            (x, y),
+            line,
+            font=font,
+            fill=fill
+        )
+        y += line_height
+
+    return y
+
+
+def draw_rounded_rectangle(draw, box, radius, fill, outline=None, width=1):
+    draw.rounded_rectangle(
+        box,
+        radius=radius,
+        fill=fill,
+        outline=outline,
+        width=width
+    )
+
+
+# ---------------------------------------------------------
+# FLASK HOME
+# ---------------------------------------------------------
+
+@app.route("/")
+def home():
+    return render_template("index.html")
+
+
+# ---------------------------------------------------------
+# VOUCHER GENERATION
+# ---------------------------------------------------------
+
+@app.route("/generate", methods=["POST"])
 def generate():
+
     try:
-        customer = request.form.get('customer', '').strip() or '-'
+        customer = request.form.get(
+            "customer", ""
+        ).strip() or "-"
 
-        items = request.form.getlist('item[]')
-        qtys = request.form.getlist('qty[]')
-        prices = request.form.getlist('price[]')
-        delivery_raw = request.form.get('delivery', '0').strip()
+        items = request.form.getlist("item[]")
+        qtys = request.form.getlist("qty[]")
+        prices = request.form.getlist("price[]")
 
-        # Validate parallel form arrays before using the same index.
-        # This prevents an item, quantity, or price from shifting onto another row.
-        if not (len(items) == len(qtys) == len(prices)):
+        delivery_raw = request.form.get(
+            "delivery", "0"
+        ).strip()
+
+        # -------------------------------------------------
+        # VALIDATION
+        # -------------------------------------------------
+
+        if not (
+            len(items) == len(qtys) == len(prices)
+        ):
             raise ValueError(
-                "The item, quantity, and price fields do not match. "
-                "Please check the order rows and try again."
+                "Item, quantity and price fields do not match. "
+                "Please check the order rows."
             )
 
         if not items:
-            raise ValueError("Please add at least one item.")
+            raise ValueError(
+                "Please add at least one item."
+            )
 
         delivery = int(delivery_raw or 0)
+
         if delivery < 0:
-            raise ValueError("Delivery fee cannot be negative.")
+            raise ValueError(
+                "Delivery fee cannot be negative."
+            )
+
+        # Each row is stored as one complete record.
+        # This prevents indexes from shifting between columns.
 
         invoice_rows = []
         subtotal = 0
 
-        # Each item is paired with its quantity and price using the same index.
         for index, item_name in enumerate(items):
-            item_name = item_name.strip() or '-'
+
+            item_name = item_name.strip() or "-"
+
             qty_val = int(qtys[index])
             unit_price_val = int(prices[index])
 
             if qty_val < 1:
-                raise ValueError(f"Quantity for row {index + 1} must be at least 1.")
+                raise ValueError(
+                    f"Quantity in row {index + 1} must be at least 1."
+                )
+
             if unit_price_val < 0:
-                raise ValueError(f"Price for row {index + 1} cannot be negative.")
+                raise ValueError(
+                    f"Price in row {index + 1} cannot be negative."
+                )
 
             row_total = qty_val * unit_price_val
             subtotal += row_total
 
-            invoice_rows.append((
-                item_name,
-                str(qty_val),
-                f"{unit_price_val:,} MMK",
-                f"{row_total:,} MMK"
-            ))
+            invoice_rows.append({
+                "item": item_name,
+                "qty": str(qty_val),
+                "price": f"{unit_price_val:,} MMK",
+                "total": f"{row_total:,} MMK",
+            })
 
-        invoice_rows.append((
-            "车费 (Delivery)",
-            "1",
-            f"{delivery:,} MMK",
-            f"{delivery:,} MMK"
-        ))
+        invoice_rows.append({
+            "item": "车费 (Delivery)",
+            "qty": "1",
+            "price": f"{delivery:,} MMK",
+            "total": f"{delivery:,} MMK",
+        })
+
         total = subtotal + delivery
 
-        # ----------------------------------------------------
-        # WHITE VOUCHER HEADER - TYPOGRAPHY ONLY, NO LOGO
-        # ----------------------------------------------------
-        canvas_width = 1200
+        # -------------------------------------------------
+        # CANVAS AND FONTS
+        # -------------------------------------------------
 
-        # Font sizes and header spacing are fixed so the shop name
-        # always stays in the same position at the top of the voucher.
-        font_sm = load_font(25, FONT_PATH)
-        font_reg = load_font(28, FONT_PATH)
-        font_med = load_font(32, FONT_PATH)
-        font_lg = load_font(40, FONT_PATH)
+        WIDTH = 1400
 
-        chinese_brand_font = load_font(76, FONT_PATH)
-        english_brand_font = load_font(49, SERIF_FONT_PATH)
-        tagline_font = load_font(20, FONT_PATH)
-
-        # Voucher header layout:
-        # Chinese shop name -> English name -> small divider/tagline -> order details.
-        header_top = 105
-        header_bottom = 340
-        y_start = header_bottom + 35
-
-        # Dynamic canvas height. Metadata uses four rows of 65px,
-        # followed by the table, item rows, total and bottom padding.
-        meta_height = 4 * 65
-        table_heading_height = 65 + 45
-        rows_height = len(invoice_rows) * 70
-        footer_height = 20 + 50 + 60 + 100
-
-        calculated_y = (
-            y_start
-            + meta_height
-            + 40
-            + 50
-            + table_heading_height
-            + rows_height
-            + footer_height
+        font_brand_cn = load_font(
+            76, CHINESE_FONT_PATH
         )
 
-        canvas_height = max(900, calculated_y)
+        font_brand_en = load_font(
+            66, SERIF_FONT_PATH
+        )
 
-        img = Image.new("RGB", (canvas_width, canvas_height), "#FFFFFF")
+        font_tagline = load_font(
+            22, CHINESE_FONT_PATH
+        )
+
+        font_section = load_font(
+            22, CHINESE_FONT_PATH
+        )
+
+        font_label = load_font(
+            20, CHINESE_FONT_PATH
+        )
+
+        font_value = load_font(
+            27, CHINESE_FONT_PATH
+        )
+
+        font_table_header = load_font(
+            21, CHINESE_FONT_PATH
+        )
+
+        font_item = load_font(
+            27, CHINESE_FONT_PATH
+        )
+
+        font_total = load_font(
+            40, CHINESE_FONT_PATH
+        )
+
+        font_footer = load_font(
+            18, CHINESE_FONT_PATH
+        )
+
+        # Temporary drawing context for text measurement.
+        measurement_image = Image.new(
+            "RGB", (WIDTH, 100), COLORS["background"]
+        )
+        measure = ImageDraw.Draw(measurement_image)
+
+        # -------------------------------------------------
+        # LAYOUT DIMENSIONS
+        # -------------------------------------------------
+
+        LEFT = 90
+        RIGHT = WIDTH - 90
+        CONTENT_WIDTH = RIGHT - LEFT
+        CENTER = WIDTH // 2
+
+        # Branding
+        HEADER_TOP = 105
+
+        # Metadata section
+        META_TOP = 420
+        META_GAP = 24
+        META_CARD_WIDTH = (CONTENT_WIDTH - META_GAP) // 2
+        META_CARD_HEIGHT = 112
+
+        # Table
+        TABLE_TOP = META_TOP + META_CARD_HEIGHT * 2 + META_GAP + 55
+
+        # Column positions
+        ITEM_X = LEFT + 22
+        QTY_CENTER = 760
+        UNIT_RIGHT = 1050
+        TOTAL_RIGHT = RIGHT - 22
+
+        ITEM_MAX_WIDTH = QTY_CENTER - ITEM_X - 95
+
+        # Prepare wrapped item names and calculate row heights.
+        prepared_rows = []
+
+        for row in invoice_rows:
+
+            lines = wrap_text(
+                measure,
+                row["item"],
+                font_item,
+                ITEM_MAX_WIDTH
+            )
+
+            line_height = 39
+            row_height = max(
+                82,
+                len(lines) * line_height + 34
+            )
+
+            prepared_rows.append({
+                **row,
+                "lines": lines,
+                "height": row_height
+            })
+
+        TABLE_HEADER_HEIGHT = 76
+        TABLE_HEADER_BOTTOM = TABLE_TOP + TABLE_HEADER_HEIGHT
+
+        ROWS_START = TABLE_HEADER_BOTTOM + 4
+
+        rows_total_height = sum(
+            row["height"] for row in prepared_rows
+        )
+
+        # Total section and footer
+        TOTAL_SECTION_TOP = (
+            ROWS_START + rows_total_height + 34
+        )
+
+        FOOTER_BOTTOM_PADDING = 90
+
+        CANVAS_HEIGHT = (
+            TOTAL_SECTION_TOP + 180 + FOOTER_BOTTOM_PADDING
+        )
+
+        CANVAS_HEIGHT = max(
+            1150, CANVAS_HEIGHT
+        )
+
+        # -------------------------------------------------
+        # CREATE IMAGE
+        # -------------------------------------------------
+
+        img = Image.new(
+            "RGB",
+            (WIDTH, CANVAS_HEIGHT),
+            COLORS["background"]
+        )
+
         draw = ImageDraw.Draw(img)
 
-        # White-background voucher palette.
-        TEXT_COLOR = "#241014"
-        MUTED_COLOR = "#85666A"
-        BORDER_COLOR = "#E8DAD6"
-        ACCENT_COLOR = "#5E1A2B"
-        BRAND_COLOR = "#5E1A2B"
-        SUB_BRAND_COLOR = "#9A777B"
-        DECOR_COLOR = "#D8B9B5"
+        # -------------------------------------------------
+        # OUTER FRAME
+        # -------------------------------------------------
 
-        # Reload text fonts after defining the palette (same font sizes).
-        font_sm = load_font(25, FONT_PATH)
-        font_reg = load_font(28, FONT_PATH)
-        font_med = load_font(32, FONT_PATH)
-        font_lg = load_font(40, FONT_PATH)
-
-        # Framed borders.
         draw.rectangle(
-            [40, 40, canvas_width - 40, canvas_height - 40],
-            outline=BORDER_COLOR,
-            width=1
-        )
-        draw.rectangle(
-            [50, 50, canvas_width - 50, canvas_height - 50],
-            outline=BORDER_COLOR,
+            [38, 38, WIDTH - 38, CANVAS_HEIGHT - 38],
+            outline=COLORS["border"],
             width=2
         )
 
-        # ----------------------------------------------------
-        # LUXURY TYPOGRAPHIC SHOP BRANDING ON WHITE
-        # ----------------------------------------------------
-        center_x = canvas_width // 2
+        draw.rectangle(
+            [50, 50, WIDTH - 50, CANVAS_HEIGHT - 50],
+            outline=COLORS["soft_border"],
+            width=1
+        )
+
+        # Small champagne top accent.
+        draw.line(
+            [LEFT + 80, 76, RIGHT - 80, 76],
+            fill=COLORS["champagne"],
+            width=2
+        )
+
+        # -------------------------------------------------
+        # BRAND HEADER
+        # -------------------------------------------------
 
         centered_text(
             draw,
             "爱蕊思花坊",
-            center_x,
-            header_top,
-            chinese_brand_font,
-            BRAND_COLOR
+            CENTER,
+            HEADER_TOP,
+            font_brand_cn,
+            COLORS["espresso"]
         )
 
         centered_text(
             draw,
             "Iris Flower Art",
-            center_x,
-            header_top + 100,
-            english_brand_font,
-            BRAND_COLOR
+            CENTER,
+            HEADER_TOP + 98,
+            font_brand_en,
+            COLORS["coffee"]
         )
 
-        # Delicate divider with a small centered diamond.
-        divider_y = header_top + 178
-        divider_width = 270
+        # Elegant divider with central diamond.
+        divider_y = HEADER_TOP + 190
+        divider_width = 250
+
         draw.line(
-            (
-                center_x - divider_width // 2,
+            [
+                CENTER - divider_width // 2,
                 divider_y,
-                center_x - 12,
+                CENTER - 13,
                 divider_y
-            ),
-            fill=DECOR_COLOR,
+            ],
+            fill=COLORS["champagne"],
             width=2
         )
+
         draw.line(
-            (
-                center_x + 12,
+            [
+                CENTER + 13,
                 divider_y,
-                center_x + divider_width // 2,
+                CENTER + divider_width // 2,
                 divider_y
-            ),
-            fill=DECOR_COLOR,
+            ],
+            fill=COLORS["champagne"],
             width=2
         )
-        diamond_size = 6
+
+        diamond = 7
+
         draw.polygon(
             [
-                (center_x, divider_y - diamond_size),
-                (center_x + diamond_size, divider_y),
-                (center_x, divider_y + diamond_size),
-                (center_x - diamond_size, divider_y)
+                (CENTER, divider_y - diamond),
+                (CENTER + diamond, divider_y),
+                (CENTER, divider_y + diamond),
+                (CENTER - diamond, divider_y),
             ],
-            fill=ACCENT_COLOR
+            fill=COLORS["espresso"]
         )
 
         centered_text(
             draw,
-            "FLORAL ART & DESIGN",
-            center_x,
-            header_top + 198,
-            tagline_font,
-            SUB_BRAND_COLOR
+            "FLORAL ART  ·  DESIGN  ·  VOUCHER",
+            CENTER,
+            HEADER_TOP + 220,
+            font_tagline,
+            COLORS["muted"]
         )
 
-        # A little breathing room between branding and voucher information.
-        y = y_start
+        # -------------------------------------------------
+        # CUSTOMER INFORMATION
+        # -------------------------------------------------
 
-        label_col_x = 120
-        val_col_x = 420
+        mm_time = datetime.now(
+            ZoneInfo("Asia/Yangon")
+        )
 
-        mm_time = datetime.now(ZoneInfo("Asia/Yangon"))
-
-        meta_items = [
+        metadata = [
             ("TELEPHONE", "09779013528 / 09778869666"),
             ("ADDRESS", "FMI City / Thazin 6 Street / D39-D40"),
-            ("DATE / TIME", mm_time.strftime("%d %B %Y — %H:%M:%S")),
-            ("CLIENT", customer.upper())
+            (
+                "DATE / TIME",
+                mm_time.strftime("%d %B %Y  ·  %H:%M:%S")
+            ),
+            ("CLIENT", customer.upper()),
         ]
 
-        for label, value in meta_items:
+        def draw_meta_card(x, y, label, value):
+
+            card_width = META_CARD_WIDTH
+
+            draw_rounded_rectangle(
+                draw,
+                [
+                    x,
+                    y,
+                    x + card_width,
+                    y + META_CARD_HEIGHT
+                ],
+                radius=12,
+                fill=COLORS["paper"],
+                outline=COLORS["border"],
+                width=1
+            )
+
             draw.text(
-                (label_col_x, y),
+                (x + 22, y + 17),
                 label,
-                fill=MUTED_COLOR,
-                font=font_sm
+                font=font_label,
+                fill=COLORS["muted"]
             )
-            draw.text(
-                (val_col_x, y),
+
+            value_lines = wrap_text(
+                draw,
                 value,
-                fill=TEXT_COLOR,
-                font=font_reg
+                font_value,
+                card_width - 44
             )
-            y += 65
 
-        y += 40
-        draw.line(
-            (100, y, canvas_width - 100, y),
-            fill=BORDER_COLOR,
-            width=1
+            draw_lines(
+                draw,
+                value_lines[:2],
+                x + 22,
+                y + 51,
+                font_value,
+                COLORS["espresso"],
+                34
+            )
+
+        meta_positions = [
+            (LEFT, META_TOP),
+            (LEFT + META_CARD_WIDTH + META_GAP, META_TOP),
+            (LEFT, META_TOP + META_CARD_HEIGHT + META_GAP),
+            (
+                LEFT + META_CARD_WIDTH + META_GAP,
+                META_TOP + META_CARD_HEIGHT + META_GAP
+            )
+        ]
+
+        for index, (label, value) in enumerate(metadata):
+
+            x, y = meta_positions[index]
+
+            draw_meta_card(
+                x, y, label, value
+            )
+
+        # -------------------------------------------------
+        # ORDER TABLE HEADER
+        # -------------------------------------------------
+
+        draw_rounded_rectangle(
+            draw,
+            [
+                LEFT,
+                TABLE_TOP,
+                RIGHT,
+                TABLE_HEADER_BOTTOM
+            ],
+            radius=10,
+            fill=COLORS["table_header"]
         )
-        y += 50
 
-        # Table columns. Keep these x positions consistent for every row.
-        col_item_x = 100
-        col_unit_x = 550
-        col_price_x = 680
-        col_total_x = 1100
+        header_y = TABLE_TOP + 25
 
         draw.text(
-            (col_item_x, y),
+            (ITEM_X, header_y),
             "ITEM DESCRIPTION",
-            fill=MUTED_COLOR,
-            font=font_sm
+            font=font_table_header,
+            fill=COLORS["coffee"]
         )
-        draw.text(
-            (col_unit_x, y),
-            "QTY",
-            fill=MUTED_COLOR,
-            font=font_sm
+
+        qty_header = "QTY"
+
+        centered_text(
+            draw,
+            qty_header,
+            QTY_CENTER,
+            header_y,
+            font_table_header,
+            COLORS["coffee"]
         )
-        draw.text(
-            (col_price_x, y),
+
+        right_text(
+            draw,
             "UNIT PRICE",
-            fill=MUTED_COLOR,
-            font=font_sm
+            UNIT_RIGHT,
+            header_y,
+            font_table_header,
+            COLORS["coffee"]
         )
 
-        total_header_txt = "TOTAL AMOUNT"
-        total_header_width = draw.textlength(total_header_txt, font=font_sm)
-        draw.text(
-            (col_total_x - total_header_width, y),
-            total_header_txt,
-            fill=MUTED_COLOR,
-            font=font_sm
+        right_text(
+            draw,
+            "TOTAL AMOUNT",
+            TOTAL_RIGHT,
+            header_y,
+            font_table_header,
+            COLORS["coffee"]
         )
 
-        y += 65
+        # -------------------------------------------------
+        # ORDER TABLE ROWS
+        # -------------------------------------------------
+
+        y = ROWS_START
+
+        for index, row in enumerate(prepared_rows):
+
+            row_height = row["height"]
+
+            # Alternate subtle background colors.
+            row_background = (
+                COLORS["row_alt"]
+                if index % 2 == 0
+                else COLORS["paper"]
+            )
+
+            draw.rounded_rectangle(
+                [
+                    LEFT,
+                    y,
+                    RIGHT,
+                    y + row_height - 5
+                ],
+                radius=8,
+                fill=row_background
+            )
+
+            # Item name can use multiple lines.
+            text_y = y + (
+                row_height - len(row["lines"]) * 39
+            ) // 2
+
+            draw_lines(
+                draw,
+                row["lines"],
+                ITEM_X,
+                text_y,
+                font_item,
+                COLORS["espresso"],
+                39
+            )
+
+            # Quantity centered.
+            qty_width = text_width(
+                draw,
+                row["qty"],
+                font_item
+            )
+
+            draw.text(
+                (
+                    QTY_CENTER - qty_width / 2,
+                    y + row_height // 2 - 17
+                ),
+                row["qty"],
+                font=font_item,
+                fill=COLORS["espresso"]
+            )
+
+            # Prices aligned to the right.
+            right_text(
+                draw,
+                row["price"],
+                UNIT_RIGHT,
+                y + row_height // 2 - 17,
+                font_item,
+                COLORS["coffee"]
+            )
+
+            right_text(
+                draw,
+                row["total"],
+                TOTAL_RIGHT,
+                y + row_height // 2 - 17,
+                font_item,
+                COLORS["espresso"]
+            )
+
+            y += row_height
+
+        # -------------------------------------------------
+        # TOTAL SECTION
+        # -------------------------------------------------
+
+        y = TOTAL_SECTION_TOP
+
         draw.line(
-            (100, y, canvas_width - 100, y),
-            fill=BORDER_COLOR,
-            width=1
-        )
-        y += 45
-
-        # Draw each complete row together so item/qty/price/total alignment
-        # cannot drift because of separate list indexing.
-        for row_item, row_qty, row_price, row_total in invoice_rows:
-            draw.text(
-                (col_item_x, y),
-                row_item,
-                fill=TEXT_COLOR,
-                font=font_med
-            )
-            draw.text(
-                (col_unit_x, y),
-                row_qty,
-                fill=TEXT_COLOR,
-                font=font_reg
-            )
-            draw.text(
-                (col_price_x, y),
-                row_price,
-                fill=TEXT_COLOR,
-                font=font_reg
-            )
-
-            row_total_width = draw.textlength(row_total, font=font_reg)
-            draw.text(
-                (col_total_x - row_total_width, y),
-                row_total,
-                fill=TEXT_COLOR,
-                font=font_reg
-            )
-            y += 70
-
-        y += 20
-        draw.line(
-            (100, y, canvas_width - 100, y),
-            fill=ACCENT_COLOR,
+            [LEFT, y, RIGHT, y],
+            fill=COLORS["champagne"],
             width=2
         )
-        y += 50
+
+        y += 42
 
         draw.text(
-            (col_item_x, y),
-            "总计(Total)",
-            fill=ACCENT_COLOR,
-            font=font_lg
+            (LEFT + 10, y),
+            "总计  /  TOTAL",
+            font=font_total,
+            fill=COLORS["espresso"]
         )
 
-        grand_total_str = f"{total:,} MMK"
-        grand_total_width = draw.textlength(grand_total_str, font=font_lg)
-        draw.text(
-            (col_total_x - grand_total_width, y),
-            grand_total_str,
-            fill=ACCENT_COLOR,
-            font=font_lg
+        grand_total = f"{total:,} MMK"
+
+        right_text(
+            draw,
+            grand_total,
+            RIGHT - 10,
+            y + 3,
+            font_total,
+            COLORS["espresso"]
         )
 
-        # Return the image inline (base64), compatible with serverless hosts
-        # such as Vercel where files written to /tmp are not shared between requests.
+        # Small decorative line below total.
+        y += 78
+
+        draw.line(
+            [LEFT, y, RIGHT, y],
+            fill=COLORS["soft_border"],
+            width=1
+        )
+
+        # -------------------------------------------------
+        # FOOTER
+        # -------------------------------------------------
+
+        centered_text(
+            draw,
+            "Thank you for choosing Iris Flower Art",
+            CENTER,
+            y + 35,
+            font_footer,
+            COLORS["muted"]
+        )
+
+        centered_text(
+            draw,
+            "爱蕊思花坊",
+            CENTER,
+            y + 63,
+            font_footer,
+            COLORS["champagne"]
+        )
+
+        # -------------------------------------------------
+        # EXPORT JPEG
+        # -------------------------------------------------
+
         buffer = io.BytesIO()
-        img.save(buffer, format="JPEG", quality=95, optimize=True)
+
+        img.save(
+            buffer,
+            format="JPEG",
+            quality=96,
+            optimize=True,
+            subsampling=0
+        )
+
         data_url = (
             "data:image/jpeg;base64,"
-            + base64.b64encode(buffer.getvalue()).decode("ascii")
+            + base64.b64encode(
+                buffer.getvalue()
+            ).decode("ascii")
         )
 
         return jsonify({
@@ -390,18 +772,33 @@ def generate():
             "file_url": data_url
         })
 
+    except (ValueError, TypeError, IndexError) as error:
+
+        return jsonify({
+            "success": False,
+            "error": str(error)
+        }), 400
+
     except Exception as server_error:
-        print(f"Voucher generation failed: {server_error}")
+
+        app.logger.exception(
+            "Voucher generation failed"
+        )
+
         return jsonify({
             "success": False,
             "error": str(server_error)
         }), 500
 
 
-@app.route('/health')
+# ---------------------------------------------------------
+# HEALTH CHECK
+# ---------------------------------------------------------
+
+@app.route("/health")
 def health():
     return "OK", 200
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     app.run(debug=True)
