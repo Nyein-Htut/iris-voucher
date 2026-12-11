@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -463,6 +464,12 @@
             opacity: 1;
             transform: translateY(0);
         }
+
+        .share-help {
+            max-width: 450px;
+            margin: 14px auto 0;
+            line-height: 1.5;
+        }
     </style>
 </head>
 
@@ -546,6 +553,7 @@
     </div>
 </div>
 
+<!-- VOUCHER PREVIEW -->
 <div class="modal fade" id="previewModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content rounded-4 overflow-hidden shadow-lg">
@@ -557,22 +565,36 @@
             </div>
 
             <div class="modal-body text-center p-4">
+
                 <p class="text-muted small mb-3">
-                    You can take a screenshot or use the download button below.
+                    Save your voucher image to your device.
                 </p>
 
                 <img id="voucherPreviewImage" src=""
                      alt="Voucher Preview" class="preview-img mb-4">
 
-                <div class="d-flex justify-content-center gap-2">
-                    <a id="downloadButton" href="#" download="voucher.jpg"
-                       class="btn btn-premium px-4 py-2">
-                        <i class="bi bi-download me-2"></i>
-                        Download Voucher
-                    </a>
-                </div>
-            </div>
+                <div class="d-flex flex-column flex-sm-row justify-content-center gap-2">
 
+                    <button type="button" id="shareButton"
+                            class="btn btn-premium px-4 py-2" disabled>
+                        <i class="bi bi-share me-2"></i>
+                        Save to Photos
+                    </button>
+
+                    <a id="downloadButton" href="#"
+                       download="Iris-Flower-Art-Voucher.jpg"
+                       class="btn btn-outline-secondary px-4 py-2">
+                        <i class="bi bi-download me-2"></i>
+                        Download JPG
+                    </a>
+
+                </div>
+
+                <p class="small text-muted share-help mb-0" id="shareHelp">
+                    iPhone: Tap Save to Photos, then choose Save Image in the sharing menu.
+                </p>
+
+            </div>
         </div>
     </div>
 </div>
@@ -580,7 +602,9 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
 
 <script>
-// ---------- THEME TOGGLE ----------
+// ======================================================
+// THEME TOGGLE
+// ======================================================
 
 const themeToggle = document.getElementById('themeToggle');
 const themeIcon = document.getElementById('themeIcon');
@@ -598,7 +622,9 @@ themeToggle.addEventListener('click', () => {
 });
 
 
-// ---------- ITEM ROWS ----------
+// ======================================================
+// ITEM ROWS
+// ======================================================
 
 function addItemRow(name = '', qty = 1, price = '') {
     const container = document.getElementById('items-container');
@@ -641,14 +667,25 @@ function addItemRow(name = '', qty = 1, price = '') {
 }
 
 
-// ---------- GENERATE VOUCHER ----------
+// ======================================================
+// GENERATE VOUCHER
+// ======================================================
 
 const voucherForm = document.getElementById('voucherForm');
+
 const previewModal = new bootstrap.Modal(
     document.getElementById('previewModal')
 );
 
+const previewImage = document.getElementById('voucherPreviewImage');
+const downloadButton = document.getElementById('downloadButton');
+const shareButton = document.getElementById('shareButton');
+const shareHelp = document.getElementById('shareHelp');
+
 let generating = false;
+let currentVoucherFile = null;
+let currentVoucherObjectURL = null;
+
 
 // Works on older Safari too.
 function submitVoucher() {
@@ -666,7 +703,8 @@ function submitVoucher() {
     }
 }
 
-voucherForm.addEventListener('submit', function (e) {
+
+voucherForm.addEventListener('submit', async function (e) {
     e.preventDefault();
 
     if (generating) return;
@@ -679,43 +717,140 @@ voucherForm.addEventListener('submit', function (e) {
     btn.innerHTML =
         '<span class="spinner-border spinner-border-sm me-2"></span>Generating…';
 
-    fetch('/generate', {
-        method: 'POST',
-        body: new FormData(this)
-    })
-        .then(res => {
-            if (!res.ok) {
-                throw new Error(
-                    'Server returned HTTP Error Status ' + res.status
-                );
-            }
-            return res.json();
-        })
-        .then(data => {
-            if (!data.success) {
-                throw new Error(
-                    data.error || 'Could not generate voucher layout image.'
-                );
-            }
+    shareButton.disabled = true;
+    currentVoucherFile = null;
 
-            document.getElementById('voucherPreviewImage').src = data.file_url;
-            document.getElementById('downloadButton').href = data.file_url;
-
-            previewModal.show();
-        })
-        .catch(err => {
-            console.error('Error:', err);
-            alert('Error: ' + err.message);
-        })
-        .finally(() => {
-            generating = false;
-            btn.disabled = false;
-            btn.innerHTML = originalHTML;
+    try {
+        // Generate voucher on the server
+        const response = await fetch('/generate', {
+            method: 'POST',
+            body: new FormData(this)
         });
+
+        if (!response.ok) {
+            throw new Error(
+                'Server returned HTTP Error Status ' + response.status
+            );
+        }
+
+        const data = await response.json();
+
+        if (!data.success || !data.file_url) {
+            throw new Error(
+                data.error || 'Could not generate voucher layout image.'
+            );
+        }
+
+        // Fetch the actual JPG before opening the preview.
+        const imageResponse = await fetch(data.file_url);
+
+        if (!imageResponse.ok) {
+            throw new Error('Could not load the generated voucher image.');
+        }
+
+        const blob = await imageResponse.blob();
+
+        // Prepare the image as a shareable file.
+        currentVoucherFile = new File(
+            [blob],
+            'Iris-Flower-Art-Voucher.jpg',
+            { type: 'image/jpeg' }
+        );
+
+        // Create a local preview/download URL.
+        if (currentVoucherObjectURL) {
+            URL.revokeObjectURL(currentVoucherObjectURL);
+        }
+
+        currentVoucherObjectURL = URL.createObjectURL(blob);
+
+        previewImage.src = currentVoucherObjectURL;
+        downloadButton.href = currentVoucherObjectURL;
+
+        shareButton.disabled = false;
+
+        shareHelp.textContent =
+            'iPhone: Tap Save to Photos, then choose Save Image in the sharing menu.';
+
+        // Show preview only after the image is ready.
+        previewModal.show();
+
+    } catch (err) {
+        console.error('Voucher generation error:', err);
+        alert('Error: ' + err.message);
+
+    } finally {
+        generating = false;
+        btn.disabled = false;
+        btn.innerHTML = originalHTML;
+    }
 });
 
 
-// ---------- VOICE ENTRY (CHINESE) ----------
+// ======================================================
+// SAVE TO PHOTOS / NATIVE SHARE
+// ======================================================
+
+shareButton.addEventListener('click', function () {
+
+    if (!currentVoucherFile) {
+        alert('Please generate a voucher first.');
+        return;
+    }
+
+    // Check browser support for secure file sharing.
+    const canShareFiles =
+        window.isSecureContext &&
+        navigator.share &&
+        navigator.canShare &&
+        navigator.canShare({ files: [currentVoucherFile] });
+
+    if (canShareFiles) {
+
+        // Call navigator.share immediately inside the click handler.
+        // Do not fetch the image again here.
+        navigator.share({
+            files: [currentVoucherFile],
+            title: 'Iris Flower Art Voucher',
+            text: 'Iris Flower Art Voucher'
+        }).catch(error => {
+
+            // Closing the share sheet is normal.
+            if (error.name === 'AbortError') return;
+
+            console.error('Sharing error:', error);
+
+            shareHelp.textContent =
+                'Sharing was unavailable. Use Download JPG or open the image and save it manually.';
+
+            alert('Unable to open the sharing menu: ' + error.message);
+        });
+
+        return;
+    }
+
+    // Fallback for browsers without native file sharing.
+    const fallbackLink = document.createElement('a');
+
+    fallbackLink.href = currentVoucherObjectURL;
+    fallbackLink.target = '_blank';
+    fallbackLink.rel = 'noopener';
+    fallbackLink.click();
+
+    shareHelp.textContent =
+        'Sharing is not supported by this browser. Open the image, then press and hold it to save it to Photos on iPhone.';
+
+    alert(
+        'Your browser does not support direct photo sharing. ' +
+        'The voucher image has been opened. Press and hold the image ' +
+        'and select Save to Photos.'
+    );
+});
+
+
+// ======================================================
+// VOICE ENTRY (CHINESE)
+// ======================================================
 
 const voiceBtn = document.getElementById('voiceBtn');
 const voiceIcon = document.getElementById('voiceIcon');
@@ -727,6 +862,7 @@ let recognition = null;
 let listening = false;
 let finalText = '';
 let toastTimer = null;
+
 
 function showToast(msg, sticky = false) {
     voiceToast.textContent = msg;
@@ -742,12 +878,14 @@ function showToast(msg, sticky = false) {
     }
 }
 
+
 function normalizeSpeech(text) {
     return text
         .replace(/(\d),(?=\d{3})/g, '$1')
         .replace(/(\d)\s+(?=\d)/g, '$1')
         .replace(/[，。,.、]/g, ' ');
 }
+
 
 function parseOrder(raw) {
     const text = normalizeSpeech(raw);
@@ -779,6 +917,7 @@ function parseOrder(raw) {
     };
 }
 
+
 function applyOrder({ items, delivery }) {
     const container = document.getElementById('items-container');
 
@@ -794,6 +933,7 @@ function applyOrder({ items, delivery }) {
 
     document.querySelector('[name="delivery"]').value = delivery || 0;
 }
+
 
 function finishVoice() {
     const { items, delivery } = parseOrder(finalText);
@@ -817,12 +957,15 @@ function finishVoice() {
     }
 }
 
+
 function resetMicUI() {
     voiceBtn.classList.remove('recording');
     voiceIcon.className = 'bi bi-mic-fill';
 }
 
+
 if (!SR) {
+
     voiceBtn.style.opacity = 0.4;
 
     voiceBtn.addEventListener('click', () => {
@@ -832,6 +975,7 @@ if (!SR) {
     });
 
 } else {
+
     recognition = new SR();
 
     recognition.lang = 'zh-CN';
@@ -873,7 +1017,9 @@ if (!SR) {
     };
 
     voiceBtn.addEventListener('click', () => {
+
         if (!listening) {
+
             finalText = '';
             listening = true;
 
@@ -881,9 +1027,11 @@ if (!SR) {
             voiceIcon.className = 'bi bi-stop-fill';
 
             showToast('Listening… tap again to stop / 请说话…', true);
+
             recognition.start();
 
         } else {
+
             listening = false;
             recognition.stop();
         }
