@@ -1,3 +1,4 @@
+
 from flask import Flask, render_template, request, jsonify
 from PIL import Image, ImageDraw, ImageFont
 from datetime import datetime
@@ -11,41 +12,34 @@ app = Flask(__name__)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FONT_DIR = os.path.join(BASE_DIR, "static", "fonts")
 
-# Font files
 CHINESE_FONT_PATH = os.path.join(
     FONT_DIR, "NotoSansSC-Regular.ttf"
 )
 
-SERIF_FONT_PATH = os.path.join(
+ENGLISH_SERIF_PATH = os.path.join(
     FONT_DIR, "CormorantGaramond-SemiBold.ttf"
 )
 
-# ---------------------------------------------------------
-# LUXURY CAPPUCCINO COLOR PALETTE
-# ---------------------------------------------------------
+# =========================================================
+# IRIS FLOWER ART - CAPPUCCINO PALETTE
+# =========================================================
 
-COLORS = {
-    "background": "#FFFCF7",
-    "paper": "#FFFEFB",
-    "espresso": "#3B2A22",
-    "coffee": "#624638",
-    "muted": "#917B6D",
-    "champagne": "#B69A79",
-    "border": "#E5D9CC",
-    "soft_border": "#F0E8DE",
-    "table_header": "#F3ECE2",
-    "row_alt": "#FAF6F0",
-    "white": "#FFFFFF",
-}
+PAPER = "#FCF9F3"
+WHITE = "#FFFEFB"
+ESPRESSO = "#382820"
+COFFEE = "#604A3D"
+MUTED = "#88776B"
+CHAMPAGNE = "#B69A78"
+BORDER = "#E5DCD0"
+LIGHT_LINE = "#EEE7DD"
+SOFT_FILL = "#F5F0E8"
 
 
-# ---------------------------------------------------------
+# =========================================================
 # FONT HELPERS
-# ---------------------------------------------------------
+# =========================================================
 
 def load_font(size, preferred_path=None):
-    """Load a font with a safe fallback."""
-
     paths = []
 
     if preferred_path:
@@ -67,58 +61,67 @@ def load_font(size, preferred_path=None):
     return ImageFont.load_default()
 
 
-def text_width(draw, text, font):
+def measure_text(draw, text, font):
     return draw.textlength(str(text), font=font)
 
 
 def centered_text(draw, text, center_x, y, font, fill):
-    width = text_width(draw, text, font)
+    width = measure_text(draw, text, font)
     draw.text(
         (center_x - width / 2, y),
-        text,
+        str(text),
         font=font,
         fill=fill
     )
 
 
 def right_text(draw, text, right_x, y, font, fill):
-    width = text_width(draw, text, font)
+    width = measure_text(draw, text, font)
     draw.text(
         (right_x - width, y),
-        text,
+        str(text),
         font=font,
         fill=fill
     )
 
 
 def wrap_text(draw, text, font, max_width):
-    """Wrap text without allowing it to overflow its column."""
+    """Wrap text by character while respecting the column width."""
 
-    text = str(text)
+    text = str(text).strip()
+
     if not text:
         return ["-"]
 
     lines = []
-    current_line = ""
 
-    for character in text:
-        candidate = current_line + character
+    # Preserve intentional line breaks.
+    paragraphs = text.splitlines()
 
-        if text_width(draw, candidate, font) <= max_width:
-            current_line = candidate
-        else:
-            if current_line:
-                lines.append(current_line.rstrip())
+    for paragraph in paragraphs:
+        if not paragraph:
+            lines.append("")
+            continue
 
-            current_line = character.lstrip()
+        current = ""
 
-    if current_line:
-        lines.append(current_line)
+        for char in paragraph:
+            candidate = current + char
+
+            if measure_text(draw, candidate, font) <= max_width:
+                current = candidate
+            else:
+                if current:
+                    lines.append(current.rstrip())
+                current = char.lstrip()
+
+        if current:
+            lines.append(current)
 
     return lines or ["-"]
 
 
-def draw_lines(draw, lines, x, y, font, fill, line_height):
+def draw_wrapped(draw, lines, x, y, font, fill, line_height):
     for line in lines:
         draw.text(
             (x, y),
@@ -131,33 +134,35 @@ def draw_lines(draw, lines, x, y, font, fill, line_height):
     return y
 
 
-def draw_rounded_rectangle(draw, box, radius, fill, outline=None, width=1):
-    draw.rounded_rectangle(
-        box,
-        radius=radius,
-        fill=fill,
-        outline=outline,
+def draw_separator(draw, x1, y, x2, color=BORDER, width=1):
+    draw.line(
+        (x1, y, x2, y),
+        fill=color,
         width=width
     )
 
 
-# ---------------------------------------------------------
-# FLASK HOME
-# ---------------------------------------------------------
+# =========================================================
+# HOME
+# =========================================================
 
 @app.route("/")
 def home():
     return render_template("index.html")
 
 
-# ---------------------------------------------------------
-# VOUCHER GENERATION
-# ---------------------------------------------------------
+# =========================================================
+# GENERATE VOUCHER
+# =========================================================
 
 @app.route("/generate", methods=["POST"])
 def generate():
 
     try:
+        # -------------------------------------------------
+        # 1. READ AND VALIDATE FORM DATA
+        # -------------------------------------------------
+
         customer = request.form.get(
             "customer", ""
         ).strip() or "-"
@@ -170,308 +175,149 @@ def generate():
             "delivery", "0"
         ).strip()
 
-        # -------------------------------------------------
-        # VALIDATION
-        # -------------------------------------------------
-
-        if not (
-            len(items) == len(qtys) == len(prices)
-        ):
+        # Critical: all parallel arrays must have identical lengths.
+        if not (len(items) == len(qtys) == len(prices)):
             raise ValueError(
-                "Item, quantity and price fields do not match. "
-                "Please check the order rows."
+                "The item, quantity and price fields do not match. "
+                "Please check your order rows."
             )
 
         if not items:
-            raise ValueError(
-                "Please add at least one item."
-            )
+            raise ValueError("Please add at least one item.")
 
         delivery = int(delivery_raw or 0)
 
         if delivery < 0:
-            raise ValueError(
-                "Delivery fee cannot be negative."
-            )
-
-        # Each row is stored as one complete record.
-        # This prevents indexes from shifting between columns.
+            raise ValueError("Delivery fee cannot be negative.")
 
         invoice_rows = []
         subtotal = 0
 
+        # Keep each item's values together in one dictionary.
+        # Never independently sort or shift these arrays.
         for index, item_name in enumerate(items):
 
             item_name = item_name.strip() or "-"
 
-            qty_val = int(qtys[index])
-            unit_price_val = int(prices[index])
+            qty_value = int(qtys[index])
+            price_value = int(prices[index])
 
-            if qty_val < 1:
+            if qty_value < 1:
                 raise ValueError(
                     f"Quantity in row {index + 1} must be at least 1."
                 )
 
-            if unit_price_val < 0:
+            if price_value < 0:
                 raise ValueError(
                     f"Price in row {index + 1} cannot be negative."
                 )
 
-            row_total = qty_val * unit_price_val
+            row_total = qty_value * price_value
             subtotal += row_total
 
             invoice_rows.append({
                 "item": item_name,
-                "qty": str(qty_val),
-                "price": f"{unit_price_val:,} MMK",
-                "total": f"{row_total:,} MMK",
+                "qty": str(qty_value),
+                "price": f"{price_value:,} MMK",
+                "total": f"{row_total:,} MMK"
             })
 
         invoice_rows.append({
             "item": "车费 (Delivery)",
             "qty": "1",
             "price": f"{delivery:,} MMK",
-            "total": f"{delivery:,} MMK",
+            "total": f"{delivery:,} MMK"
         })
 
-        total = subtotal + delivery
+        grand_total = subtotal + delivery
 
         # -------------------------------------------------
-        # CANVAS AND FONTS
+        # 2. CANVAS AND TYPOGRAPHY
         # -------------------------------------------------
 
-        WIDTH = 1400
+        WIDTH = 1200
 
-        font_brand_cn = load_font(
-            76, CHINESE_FONT_PATH
+        OUTER_MARGIN = 40
+        INNER_MARGIN = 58
+
+        LEFT = 100
+        RIGHT = WIDTH - 100
+        CENTER = WIDTH // 2
+
+        # Chinese shop name
+        font_chinese_brand = load_font(
+            68, CHINESE_FONT_PATH
         )
 
-        font_brand_en = load_font(
-            66, SERIF_FONT_PATH
+        # English shop name
+        font_english_brand = load_font(
+            57, ENGLISH_SERIF_PATH
         )
 
         font_tagline = load_font(
-            22, CHINESE_FONT_PATH
+            19, CHINESE_FONT_PATH
         )
 
         font_section = load_font(
-            22, CHINESE_FONT_PATH
-        )
-
-        font_label = load_font(
-            20, CHINESE_FONT_PATH
-        )
-
-        font_value = load_font(
-            27, CHINESE_FONT_PATH
-        )
-
-        font_table_header = load_font(
             21, CHINESE_FONT_PATH
         )
 
-        font_item = load_font(
-            27, CHINESE_FONT_PATH
-        )
-
-        font_total = load_font(
-            40, CHINESE_FONT_PATH
-        )
-
-        font_footer = load_font(
+        font_label = load_font(
             18, CHINESE_FONT_PATH
         )
 
-        # Temporary drawing context for text measurement.
-        measurement_image = Image.new(
-            "RGB", (WIDTH, 100), COLORS["background"]
+        font_value = load_font(
+            23, CHINESE_FONT_PATH
         )
-        measure = ImageDraw.Draw(measurement_image)
+
+        font_table_header = load_font(
+            18, CHINESE_FONT_PATH
+        )
+
+        font_item = load_font(
+            23, CHINESE_FONT_PATH
+        )
+
+        font_total_label = load_font(
+            31, CHINESE_FONT_PATH
+        )
+
+        font_total_value = load_font(
+            35, ENGLISH_SERIF_PATH
+        )
+
+        font_footer = load_font(
+            18, ENGLISH_SERIF_PATH
+        )
+
+        # Measurement context
+        temp_image = Image.new("RGB", (WIDTH, 100), PAPER)
+        measure_draw = ImageDraw.Draw(temp_image)
 
         # -------------------------------------------------
-        # LAYOUT DIMENSIONS
+        # 3. BRANDING LAYOUT
         # -------------------------------------------------
 
-        LEFT = 90
-        RIGHT = WIDTH - 90
-        CONTENT_WIDTH = RIGHT - LEFT
-        CENTER = WIDTH // 2
+        BRAND_TOP = 105
 
-        # Branding
-        HEADER_TOP = 105
-
-        # Metadata section
-        META_TOP = 420
-        META_GAP = 24
-        META_CARD_WIDTH = (CONTENT_WIDTH - META_GAP) // 2
-        META_CARD_HEIGHT = 112
-
-        # Table
-        TABLE_TOP = META_TOP + META_CARD_HEIGHT * 2 + META_GAP + 55
-
-        # Column positions
-        ITEM_X = LEFT + 22
-        QTY_CENTER = 760
-        UNIT_RIGHT = 1050
-        TOTAL_RIGHT = RIGHT - 22
-
-        ITEM_MAX_WIDTH = QTY_CENTER - ITEM_X - 95
-
-        # Prepare wrapped item names and calculate row heights.
-        prepared_rows = []
-
-        for row in invoice_rows:
-
-            lines = wrap_text(
-                measure,
-                row["item"],
-                font_item,
-                ITEM_MAX_WIDTH
-            )
-
-            line_height = 39
-            row_height = max(
-                82,
-                len(lines) * line_height + 34
-            )
-
-            prepared_rows.append({
-                **row,
-                "lines": lines,
-                "height": row_height
-            })
-
-        TABLE_HEADER_HEIGHT = 76
-        TABLE_HEADER_BOTTOM = TABLE_TOP + TABLE_HEADER_HEIGHT
-
-        ROWS_START = TABLE_HEADER_BOTTOM + 4
-
-        rows_total_height = sum(
-            row["height"] for row in prepared_rows
-        )
-
-        # Total section and footer
-        TOTAL_SECTION_TOP = (
-            ROWS_START + rows_total_height + 34
-        )
-
-        FOOTER_BOTTOM_PADDING = 90
-
-        CANVAS_HEIGHT = (
-            TOTAL_SECTION_TOP + 180 + FOOTER_BOTTOM_PADDING
-        )
-
-        CANVAS_HEIGHT = max(
-            1150, CANVAS_HEIGHT
-        )
+        BRAND_CHINESE_Y = BRAND_TOP
+        BRAND_ENGLISH_Y = BRAND_TOP + 91
+        BRAND_DIVIDER_Y = BRAND_TOP + 170
+        BRAND_TAGLINE_Y = BRAND_TOP + 193
 
         # -------------------------------------------------
-        # CREATE IMAGE
+        # 4. CUSTOMER DETAILS LAYOUT
         # -------------------------------------------------
 
-        img = Image.new(
-            "RGB",
-            (WIDTH, CANVAS_HEIGHT),
-            COLORS["background"]
-        )
+        DETAILS_TOP = 390
 
-        draw = ImageDraw.Draw(img)
+        META_COL_GAP = 65
+        META_COL_WIDTH = (RIGHT - LEFT - META_COL_GAP) // 2
 
-        # -------------------------------------------------
-        # OUTER FRAME
-        # -------------------------------------------------
+        META_LEFT_X = LEFT
+        META_RIGHT_X = LEFT + META_COL_WIDTH + META_COL_GAP
 
-        draw.rectangle(
-            [38, 38, WIDTH - 38, CANVAS_HEIGHT - 38],
-            outline=COLORS["border"],
-            width=2
-        )
-
-        draw.rectangle(
-            [50, 50, WIDTH - 50, CANVAS_HEIGHT - 50],
-            outline=COLORS["soft_border"],
-            width=1
-        )
-
-        # Small champagne top accent.
-        draw.line(
-            [LEFT + 80, 76, RIGHT - 80, 76],
-            fill=COLORS["champagne"],
-            width=2
-        )
-
-        # -------------------------------------------------
-        # BRAND HEADER
-        # -------------------------------------------------
-
-        centered_text(
-            draw,
-            "爱蕊思花坊",
-            CENTER,
-            HEADER_TOP,
-            font_brand_cn,
-            COLORS["espresso"]
-        )
-
-        centered_text(
-            draw,
-            "Iris Flower Art",
-            CENTER,
-            HEADER_TOP + 98,
-            font_brand_en,
-            COLORS["coffee"]
-        )
-
-        # Elegant divider with central diamond.
-        divider_y = HEADER_TOP + 190
-        divider_width = 250
-
-        draw.line(
-            [
-                CENTER - divider_width // 2,
-                divider_y,
-                CENTER - 13,
-                divider_y
-            ],
-            fill=COLORS["champagne"],
-            width=2
-        )
-
-        draw.line(
-            [
-                CENTER + 13,
-                divider_y,
-                CENTER + divider_width // 2,
-                divider_y
-            ],
-            fill=COLORS["champagne"],
-            width=2
-        )
-
-        diamond = 7
-
-        draw.polygon(
-            [
-                (CENTER, divider_y - diamond),
-                (CENTER + diamond, divider_y),
-                (CENTER, divider_y + diamond),
-                (CENTER - diamond, divider_y),
-            ],
-            fill=COLORS["espresso"]
-        )
-
-        centered_text(
-            draw,
-            "FLORAL ART  ·  DESIGN  ·  VOUCHER",
-            CENTER,
-            HEADER_TOP + 220,
-            font_tagline,
-            COLORS["muted"]
-        )
-
-        # -------------------------------------------------
-        # CUSTOMER INFORMATION
-        # -------------------------------------------------
+        META_ROW_GAP = 73
 
         mm_time = datetime.now(
             ZoneInfo("Asia/Yangon")
@@ -484,112 +330,279 @@ def generate():
                 "DATE / TIME",
                 mm_time.strftime("%d %B %Y  ·  %H:%M:%S")
             ),
-            ("CLIENT", customer.upper()),
+            ("CLIENT", customer.upper())
         ]
 
-        def draw_meta_card(x, y, label, value):
+        # Two editorial columns:
+        # Telephone + date on the left.
+        # Address + client on the right.
+        metadata_positions = [
+            (META_LEFT_X, DETAILS_TOP),
+            (META_RIGHT_X, DETAILS_TOP),
+            (META_LEFT_X, DETAILS_TOP + META_ROW_GAP),
+            (META_RIGHT_X, DETAILS_TOP + META_ROW_GAP)
+        ]
 
-            card_width = META_CARD_WIDTH
+        # -------------------------------------------------
+        # 5. TABLE LAYOUT
+        # -------------------------------------------------
 
-            draw_rounded_rectangle(
-                draw,
-                [
-                    x,
-                    y,
-                    x + card_width,
-                    y + META_CARD_HEIGHT
-                ],
-                radius=12,
-                fill=COLORS["paper"],
-                outline=COLORS["border"],
-                width=1
+        TABLE_TOP = 590
+        TABLE_HEADER_HEIGHT = 62
+
+        TABLE_BOTTOM_HEADER = TABLE_TOP + TABLE_HEADER_HEIGHT
+
+        ITEM_X = LEFT + 4
+        ITEM_MAX_WIDTH = 360
+
+        QTY_CENTER = 570
+        UNIT_PRICE_RIGHT = 855
+        TOTAL_RIGHT = RIGHT - 4
+
+        ROW_LINE_HEIGHT = 33
+        ROW_VERTICAL_PADDING = 25
+
+        # Prepare rows and calculate dynamic heights.
+        prepared_rows = []
+
+        for row in invoice_rows:
+
+            item_lines = wrap_text(
+                measure_draw,
+                row["item"],
+                font_item,
+                ITEM_MAX_WIDTH
             )
 
+            text_height = len(item_lines) * ROW_LINE_HEIGHT
+
+            row_height = max(
+                76,
+                text_height + ROW_VERTICAL_PADDING * 2
+            )
+
+            prepared_rows.append({
+                **row,
+                "lines": item_lines,
+                "height": row_height
+            })
+
+        rows_start = TABLE_BOTTOM_HEADER + 4
+
+        total_rows_height = sum(
+            row["height"] for row in prepared_rows
+        )
+
+        total_section_top = (
+            rows_start + total_rows_height + 32
+        )
+
+        footer_y = total_section_top + 130
+
+        CANVAS_HEIGHT = max(
+            1080,
+            footer_y + 110
+        )
+
+        # -------------------------------------------------
+        # 6. CREATE IMAGE
+        # -------------------------------------------------
+
+        img = Image.new(
+            "RGB",
+            (WIDTH, CANVAS_HEIGHT),
+            PAPER
+        )
+
+        draw = ImageDraw.Draw(img)
+
+        # -------------------------------------------------
+        # 7. REFINED DOUBLE FRAME
+        # -------------------------------------------------
+
+        draw.rectangle(
+            [
+                OUTER_MARGIN,
+                OUTER_MARGIN,
+                WIDTH - OUTER_MARGIN,
+                CANVAS_HEIGHT - OUTER_MARGIN
+            ],
+            outline=BORDER,
+            width=1
+        )
+
+        draw.rectangle(
+            [
+                INNER_MARGIN,
+                INNER_MARGIN,
+                WIDTH - INNER_MARGIN,
+                CANVAS_HEIGHT - INNER_MARGIN
+            ],
+            outline=LIGHT_LINE,
+            width=1
+        )
+
+        # Very subtle champagne detail.
+        draw.line(
+            (LEFT + 100, 77, RIGHT - 100, 77),
+            fill=CHAMPAGNE,
+            width=1
+        )
+
+        # -------------------------------------------------
+        # 8. BRAND HEADER
+        # -------------------------------------------------
+
+        centered_text(
+            draw,
+            "爱蕊思花坊",
+            CENTER,
+            BRAND_CHINESE_Y,
+            font_chinese_brand,
+            ESPRESSO
+        )
+
+        centered_text(
+            draw,
+            "Iris Flower Art",
+            CENTER,
+            BRAND_ENGLISH_Y,
+            font_english_brand,
+            COFFEE
+        )
+
+        # Delicate horizontal divider.
+        divider_width = 210
+
+        draw.line(
+            (
+                CENTER - divider_width // 2,
+                BRAND_DIVIDER_Y,
+                CENTER - 9,
+                BRAND_DIVIDER_Y
+            ),
+            fill=CHAMPAGNE,
+            width=2
+        )
+
+        draw.line(
+            (
+                CENTER + 9,
+                BRAND_DIVIDER_Y,
+                CENTER + divider_width // 2,
+                BRAND_DIVIDER_Y
+            ),
+            fill=CHAMPAGNE,
+            width=2
+        )
+
+        # Small center diamond.
+        d = 5
+
+        draw.polygon(
+            [
+                (CENTER, BRAND_DIVIDER_Y - d),
+                (CENTER + d, BRAND_DIVIDER_Y),
+                (CENTER, BRAND_DIVIDER_Y + d),
+                (CENTER - d, BRAND_DIVIDER_Y)
+            ],
+            fill=CHAMPAGNE
+        )
+
+        centered_text(
+            draw,
+            "FLORAL ART  ·  DESIGN  ·  VOUCHER",
+            CENTER,
+            BRAND_TAGLINE_Y,
+            font_tagline,
+            MUTED
+        )
+
+        # -------------------------------------------------
+        # 9. CUSTOMER DETAILS
+        # -------------------------------------------------
+
+        def draw_metadata(label, value, x, y, max_width):
+
             draw.text(
-                (x + 22, y + 17),
+                (x, y),
                 label,
                 font=font_label,
-                fill=COLORS["muted"]
+                fill=MUTED
             )
 
             value_lines = wrap_text(
                 draw,
                 value,
                 font_value,
-                card_width - 44
+                max_width
             )
 
-            draw_lines(
+            draw_wrapped(
                 draw,
                 value_lines[:2],
-                x + 22,
-                y + 51,
+                x,
+                y + 29,
                 font_value,
-                COLORS["espresso"],
-                34
+                ESPRESSO,
+                31
             )
-
-        meta_positions = [
-            (LEFT, META_TOP),
-            (LEFT + META_CARD_WIDTH + META_GAP, META_TOP),
-            (LEFT, META_TOP + META_CARD_HEIGHT + META_GAP),
-            (
-                LEFT + META_CARD_WIDTH + META_GAP,
-                META_TOP + META_CARD_HEIGHT + META_GAP
-            )
-        ]
 
         for index, (label, value) in enumerate(metadata):
 
-            x, y = meta_positions[index]
+            x, y = metadata_positions[index]
 
-            draw_meta_card(
-                x, y, label, value
+            draw_metadata(
+                label,
+                value,
+                x,
+                y,
+                META_COL_WIDTH
             )
 
-        # -------------------------------------------------
-        # ORDER TABLE HEADER
-        # -------------------------------------------------
-
-        draw_rounded_rectangle(
-            draw,
-            [
-                LEFT,
-                TABLE_TOP,
-                RIGHT,
-                TABLE_HEADER_BOTTOM
-            ],
-            radius=10,
-            fill=COLORS["table_header"]
+        # Thin separator after details.
+        details_separator_y = (
+            DETAILS_TOP + META_ROW_GAP + 68
         )
 
-        header_y = TABLE_TOP + 25
+        draw_separator(
+            draw,
+            LEFT,
+            details_separator_y,
+            RIGHT,
+            BORDER,
+            1
+        )
+
+        # -------------------------------------------------
+        # 10. ORDER TABLE HEADER
+        # -------------------------------------------------
+
+        header_y = TABLE_TOP + 20
 
         draw.text(
             (ITEM_X, header_y),
             "ITEM DESCRIPTION",
             font=font_table_header,
-            fill=COLORS["coffee"]
+            fill=MUTED
         )
-
-        qty_header = "QTY"
 
         centered_text(
             draw,
-            qty_header,
+            "QTY",
             QTY_CENTER,
             header_y,
             font_table_header,
-            COLORS["coffee"]
+            MUTED
         )
 
         right_text(
             draw,
             "UNIT PRICE",
-            UNIT_RIGHT,
+            UNIT_PRICE_RIGHT,
             header_y,
             font_table_header,
-            COLORS["coffee"]
+            MUTED
         )
 
         right_text(
@@ -598,54 +611,49 @@ def generate():
             TOTAL_RIGHT,
             header_y,
             font_table_header,
-            COLORS["coffee"]
+            MUTED
+        )
+
+        draw_separator(
+            draw,
+            LEFT,
+            TABLE_BOTTOM_HEADER,
+            RIGHT,
+            CHAMPAGNE,
+            2
         )
 
         # -------------------------------------------------
-        # ORDER TABLE ROWS
+        # 11. ORDER ROWS
         # -------------------------------------------------
 
-        y = ROWS_START
+        y = rows_start
 
         for index, row in enumerate(prepared_rows):
 
             row_height = row["height"]
 
-            # Alternate subtle background colors.
-            row_background = (
-                COLORS["row_alt"]
-                if index % 2 == 0
-                else COLORS["paper"]
+            # Calculate vertical center for wrapped item text.
+            text_height = (
+                len(row["lines"]) * ROW_LINE_HEIGHT
             )
 
-            draw.rounded_rectangle(
-                [
-                    LEFT,
-                    y,
-                    RIGHT,
-                    y + row_height - 5
-                ],
-                radius=8,
-                fill=row_background
+            item_y = (
+                y + (row_height - text_height) // 2
             )
 
-            # Item name can use multiple lines.
-            text_y = y + (
-                row_height - len(row["lines"]) * 39
-            ) // 2
-
-            draw_lines(
+            draw_wrapped(
                 draw,
                 row["lines"],
                 ITEM_X,
-                text_y,
+                item_y,
                 font_item,
-                COLORS["espresso"],
-                39
+                ESPRESSO,
+                ROW_LINE_HEIGHT
             )
 
             # Quantity centered.
-            qty_width = text_width(
+            qty_width = measure_text(
                 draw,
                 row["qty"],
                 font_item
@@ -654,99 +662,106 @@ def generate():
             draw.text(
                 (
                     QTY_CENTER - qty_width / 2,
-                    y + row_height // 2 - 17
+                    y + row_height // 2 - 14
                 ),
                 row["qty"],
                 font=font_item,
-                fill=COLORS["espresso"]
+                fill=ESPRESSO
             )
 
-            # Prices aligned to the right.
+            # Unit price aligned right.
             right_text(
                 draw,
                 row["price"],
-                UNIT_RIGHT,
-                y + row_height // 2 - 17,
+                UNIT_PRICE_RIGHT,
+                y + row_height // 2 - 14,
                 font_item,
-                COLORS["coffee"]
+                COFFEE
             )
 
+            # Total aligned right.
             right_text(
                 draw,
                 row["total"],
                 TOTAL_RIGHT,
-                y + row_height // 2 - 17,
+                y + row_height // 2 - 14,
                 font_item,
-                COLORS["espresso"]
+                ESPRESSO
             )
 
             y += row_height
 
+            # Subtle separator between rows.
+            draw_separator(
+                draw,
+                LEFT,
+                y,
+                RIGHT,
+                LIGHT_LINE,
+                1
+            )
+
         # -------------------------------------------------
-        # TOTAL SECTION
+        # 12. GRAND TOTAL
         # -------------------------------------------------
 
-        y = TOTAL_SECTION_TOP
+        y = total_section_top
 
-        draw.line(
-            [LEFT, y, RIGHT, y],
-            fill=COLORS["champagne"],
-            width=2
+        draw_separator(
+            draw,
+            LEFT,
+            y,
+            RIGHT,
+            CHAMPAGNE,
+            2
         )
 
-        y += 42
+        y += 37
 
         draw.text(
-            (LEFT + 10, y),
+            (LEFT + 4, y),
             "总计  /  TOTAL",
-            font=font_total,
-            fill=COLORS["espresso"]
+            font=font_total_label,
+            fill=ESPRESSO
         )
 
-        grand_total = f"{total:,} MMK"
+        total_string = f"{grand_total:,} MMK"
 
         right_text(
             draw,
-            grand_total,
-            RIGHT - 10,
-            y + 3,
-            font_total,
-            COLORS["espresso"]
-        )
-
-        # Small decorative line below total.
-        y += 78
-
-        draw.line(
-            [LEFT, y, RIGHT, y],
-            fill=COLORS["soft_border"],
-            width=1
+            total_string,
+            RIGHT - 4,
+            y + 2,
+            font_total_value,
+            ESPRESSO
         )
 
         # -------------------------------------------------
-        # FOOTER
+        # 13. FOOTER
         # -------------------------------------------------
+
+        footer_line_y = y + 73
+
+        draw_separator(
+            draw,
+            LEFT + 150,
+            footer_line_y,
+            RIGHT - 150,
+            LIGHT_LINE,
+            1
+        )
 
         centered_text(
             draw,
             "Thank you for choosing Iris Flower Art",
             CENTER,
-            y + 35,
+            footer_line_y + 25,
             font_footer,
-            COLORS["muted"]
-        )
-
-        centered_text(
-            draw,
-            "爱蕊思花坊",
-            CENTER,
-            y + 63,
-            font_footer,
-            COLORS["champagne"]
+            MUTED
         )
 
         # -------------------------------------------------
-        # EXPORT JPEG
+        # 14. EXPORT IMAGE
         # -------------------------------------------------
 
         buffer = io.BytesIO()
@@ -790,9 +805,9 @@ def generate():
         }), 500
 
 
-# ---------------------------------------------------------
+# =========================================================
 # HEALTH CHECK
-# ---------------------------------------------------------
+# =========================================================
 
 @app.route("/health")
 def health():
