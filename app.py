@@ -1,3 +1,4 @@
+
 from flask import Flask, render_template, request, jsonify
 from PIL import Image, ImageDraw, ImageFont
 from datetime import datetime
@@ -390,14 +391,12 @@ def generate():
         # 6. PAYMENT SECTION LAYOUT
         # -------------------------------------------------
 
-        # Payment QR is displayed at the bottom-right.
-        # Text sits to its left.
-
-        QR_SIZE = 132
+        # Larger QR image.
+        QR_SIZE = 220
 
         PAYMENT_PADDING = 20
 
-        PAYMENT_SECTION_HEIGHT = 175
+        PAYMENT_SECTION_HEIGHT = 270
 
         payment_section_top = (
             total_section_top + 145
@@ -409,17 +408,16 @@ def generate():
 
         # QR image position.
         QR_X = RIGHT - QR_SIZE - PAYMENT_PADDING
-        QR_Y = payment_section_top + 18
+        QR_Y = payment_section_top + 25
 
         # Text block position.
-        PAYMENT_TEXT_RIGHT = QR_X - 25
+        PAYMENT_TEXT_RIGHT = QR_X - 30
+        PAYMENT_TEXT_WIDTH = 500
 
-        PAYMENT_TEXT_WIDTH = 340
-
-        # Footer on the left side of payment section.
+        # Footer on the left side.
         FOOTER_X = LEFT + 5
 
-        footer_y = payment_section_top + 55
+        footer_y = payment_section_top + 125
 
         CANVAS_HEIGHT = max(
             1100,
@@ -599,9 +597,9 @@ def generate():
                 y
             )
 
-        details_separator_y = (
-            DETAILS_TOP + META_ROW_GAP + 68
-        )
+        # Divider moved lower to create balanced spacing
+        # between customer details and the order table.
+        details_separator_y = 566
 
         draw_separator(
             draw,
@@ -787,9 +785,6 @@ def generate():
             1
         )
 
-        # Payment instruction text.
-        # Chinese first, English underneath.
-
         payment_cn = "请扫描此二维码完成付款"
         payment_en = "Please scan this QR code to make payment."
 
@@ -807,7 +802,7 @@ def generate():
             PAYMENT_TEXT_WIDTH
         )
 
-        # Align text block vertically with the QR code.
+        # Center the payment text vertically beside the larger QR.
         text_block_height = (
             len(payment_cn_lines) * 35
             + 12
@@ -860,7 +855,7 @@ def generate():
 
                     qr_image = source.convert("RGB")
 
-                # Preserve original QR aspect ratio.
+                # Preserve original aspect ratio while enlarging.
                 qr_image.thumbnail(
                     (QR_SIZE, QR_SIZE),
                     Image.Resampling.LANCZOS
@@ -904,14 +899,14 @@ def generate():
                     width=2
                 )
 
-            except Exception as qr_error:
+            except Exception:
 
                 app.logger.exception(
                     "Could not load KPay QR image"
                 )
 
                 draw.text(
-                    (QR_X, QR_Y + 40),
+                    (QR_X, QR_Y + 90),
                     "QR unavailable",
                     font=font_label,
                     fill=MUTED
@@ -925,7 +920,7 @@ def generate():
             )
 
             draw.text(
-                (QR_X, QR_Y + 40),
+                (QR_X, QR_Y + 90),
                 "QR unavailable",
                 font=font_label,
                 fill=MUTED
