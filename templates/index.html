@@ -6,6 +6,7 @@
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='favicon.ico') }}">
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Noto+Serif+SC:wght@500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
@@ -153,22 +154,62 @@
             transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1), background 0.5s ease, border 0.5s ease;
         }
 
+        /* Typography-only boutique wordmark: designed to sit cleanly on white */
         .brand-header {
-            font-weight: 800;
-            letter-spacing: 4px;
-            color: var(--brand-color);
-            font-size: 1.6rem;
+            margin: 0;
+            color: #5e1a2b;
+            font-family: "Noto Serif SC", "Songti SC", "SimSun", serif;
+            font-size: clamp(1.85rem, 5vw, 2.35rem);
+            font-weight: 600;
+            letter-spacing: 0.16em;
+            line-height: 1.35;
             transition: transform 0.3s ease, color 0.5s ease;
         }
-        .brand-header:hover { transform: scale(1.02); }
+        .brand-header:hover { transform: translateY(-1px); }
+
+        .brand-english {
+            display: block;
+            margin-top: 3px;
+            color: #9b7378;
+            font-family: "Cormorant Garamond", Georgia, serif;
+            font-size: 1.18rem;
+            font-weight: 600;
+            letter-spacing: 0.22em;
+            line-height: 1.2;
+        }
+
+        .brand-divider {
+            width: 42px;
+            height: 1px;
+            margin: 13px auto 10px;
+            background: #c9a0a4;
+            opacity: 0.9;
+        }
 
         .sub-text {
-            font-size: 0.75rem;
-            color: var(--sub-text-color);
+            font-size: 0.62rem;
+            color: #a98a8d;
             text-transform: uppercase;
-            letter-spacing: 2px;
+            letter-spacing: 0.16em;
             font-weight: 500;
             transition: color 0.5s ease;
+        }
+
+        body[data-theme="dark"] .brand-header,
+        :root:not(body[data-theme="light"]) .brand-header {
+            color: #f8e8e4;
+        }
+        body[data-theme="dark"] .brand-english,
+        :root:not(body[data-theme="light"]) .brand-english {
+            color: #d8a7a7;
+        }
+        body[data-theme="dark"] .brand-divider,
+        :root:not(body[data-theme="light"]) .brand-divider {
+            background: #d8a7a7;
+        }
+        body[data-theme="dark"] .sub-text,
+        :root:not(body[data-theme="light"]) .sub-text {
+            color: #c9a0a4;
         }
 
         .section-title {
@@ -379,8 +420,10 @@
 <div class="container d-flex justify-content-center align-items-center py-5">
     <div class="card p-4 p-md-5 voucher-card" style="max-width: 600px; width: 100%;">
         <div class="text-center mb-4">
-            <h3 class="brand-header m-0">爱蕊思花坊</h3>
-            <div class="sub-text mt-2">Iris Flower Art — Voucher / 订单生成系统</div>
+            <h1 class="brand-header">爱蕊思花坊</h1>
+            <span class="brand-english">Iris Flower Art</span>
+            <div class="brand-divider"></div>
+            <div class="sub-text">FLORAL ART &amp; DESIGN · VOUCHER</div>
         </div>
 
         <form id="voucherForm">
