@@ -1,4 +1,3 @@
-
 from flask import Flask, render_template, request, jsonify
 from PIL import Image, ImageDraw, ImageFont
 from datetime import datetime
