@@ -391,12 +391,12 @@ def generate():
         # 6. PAYMENT SECTION LAYOUT
         # -------------------------------------------------
 
-        # Larger QR image.
-        QR_SIZE = 220
+        # Large KPay QR.
+        QR_SIZE = 300
 
         PAYMENT_PADDING = 20
 
-        PAYMENT_SECTION_HEIGHT = 270
+        PAYMENT_SECTION_HEIGHT = 350
 
         payment_section_top = (
             total_section_top + 145
@@ -406,18 +406,17 @@ def generate():
             payment_section_top + PAYMENT_SECTION_HEIGHT
         )
 
-        # QR image position.
+        # QR position.
         QR_X = RIGHT - QR_SIZE - PAYMENT_PADDING
-        QR_Y = payment_section_top + 25
+        QR_Y = payment_section_top + 20
 
-        # Text block position.
+        # Payment instructions.
         PAYMENT_TEXT_RIGHT = QR_X - 30
-        PAYMENT_TEXT_WIDTH = 500
+        PAYMENT_TEXT_WIDTH = 440
 
-        # Footer on the left side.
+        # Footer.
         FOOTER_X = LEFT + 5
-
-        footer_y = payment_section_top + 125
+        footer_y = payment_section_top + 165
 
         CANVAS_HEIGHT = max(
             1100,
@@ -597,8 +596,7 @@ def generate():
                 y
             )
 
-        # Divider moved lower to create balanced spacing
-        # between customer details and the order table.
+        # Balanced divider beneath customer details.
         details_separator_y = 566
 
         draw_separator(
@@ -687,7 +685,7 @@ def generate():
                 ROW_LINE_HEIGHT
             )
 
-            # Quantity
+            # Quantity.
             qty_width = measure_text(
                 draw,
                 row["qty"],
@@ -704,7 +702,7 @@ def generate():
                 fill=ESPRESSO
             )
 
-            # Unit price
+            # Unit price.
             right_text(
                 draw,
                 row["price"],
@@ -714,7 +712,7 @@ def generate():
                 COFFEE
             )
 
-            # Row total
+            # Row total.
             right_text(
                 draw,
                 row["total"],
@@ -774,12 +772,10 @@ def generate():
         # 14. PAYMENT SECTION
         # -------------------------------------------------
 
-        payment_line_y = payment_section_top
-
         draw_separator(
             draw,
             LEFT,
-            payment_line_y,
+            payment_section_top,
             RIGHT,
             BORDER,
             1
@@ -802,7 +798,6 @@ def generate():
             PAYMENT_TEXT_WIDTH
         )
 
-        # Center the payment text vertically beside the larger QR.
         text_block_height = (
             len(payment_cn_lines) * 35
             + 12
@@ -814,7 +809,6 @@ def generate():
             + (PAYMENT_SECTION_HEIGHT - text_block_height) // 2
         )
 
-        # Text is aligned to the right, facing the QR image.
         for line in payment_cn_lines:
 
             right_text(
@@ -855,13 +849,13 @@ def generate():
 
                     qr_image = source.convert("RGB")
 
-                # Preserve original aspect ratio while enlarging.
+                # Preserve original aspect ratio.
                 qr_image.thumbnail(
                     (QR_SIZE, QR_SIZE),
                     Image.Resampling.LANCZOS
                 )
 
-                # White background ensures the QR remains readable.
+                # White QR background.
                 qr_card = Image.new(
                     "RGB",
                     (QR_SIZE, QR_SIZE),
@@ -899,17 +893,29 @@ def generate():
                     width=2
                 )
 
+                # Account holder name underneath QR.
+                centered_text(
+                    draw,
+                    "Kyaw Zin Thu",
+                    QR_X + QR_SIZE // 2,
+                    QR_Y + QR_SIZE + 12,
+                    font_payment_cn,
+                    ESPRESSO
+                )
+
             except Exception:
 
                 app.logger.exception(
                     "Could not load KPay QR image"
                 )
 
-                draw.text(
-                    (QR_X, QR_Y + 90),
+                centered_text(
+                    draw,
                     "QR unavailable",
-                    font=font_label,
-                    fill=MUTED
+                    QR_X + QR_SIZE // 2,
+                    QR_Y + 120,
+                    font_label,
+                    MUTED
                 )
 
         else:
@@ -919,11 +925,13 @@ def generate():
                 KPAY_PATH
             )
 
-            draw.text(
-                (QR_X, QR_Y + 90),
+            centered_text(
+                draw,
                 "QR unavailable",
-                font=font_label,
-                fill=MUTED
+                QR_X + QR_SIZE // 2,
+                QR_Y + 120,
+                font_label,
+                MUTED
             )
 
         # -------------------------------------------------
@@ -939,7 +947,6 @@ def generate():
             MUTED
         )
 
-        # Small champagne accent.
         draw.line(
             (
                 LEFT + 100,
