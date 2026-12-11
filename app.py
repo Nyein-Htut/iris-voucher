@@ -934,32 +934,9 @@ def generate():
                 MUTED
             )
 
-        # -------------------------------------------------
-        # 16. FOOTER
-        # -------------------------------------------------
-
-        centered_text(
-            draw,
-            "Thank you for choosing Iris Flower Art",
-            LEFT + 180,
-            footer_y,
-            font_footer,
-            MUTED
-        )
-
-        draw.line(
-            (
-                LEFT + 100,
-                footer_y + 35,
-                LEFT + 260,
-                footer_y + 35
-            ),
-            fill=CHAMPAGNE,
-            width=1
-        )
 
         # -------------------------------------------------
-        # 17. EXPORT JPEG
+        # 16. EXPORT JPEG
         # -------------------------------------------------
 
         buffer = io.BytesIO()
