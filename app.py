@@ -797,7 +797,7 @@ def generate():
             PAYMENT_TEXT_WIDTH
         )
 
-                # Large bold reminder shown under the scan instructions.
+        # Large bold reminder shown under the scan instructions.
         remark_lines = [
             "请在 KPay 备注中填写您的微信名称",
             "非常感谢！"
