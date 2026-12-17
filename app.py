@@ -1,4 +1,3 @@
-
 from flask import Flask, render_template, request, jsonify
 from PIL import Image, ImageDraw, ImageFont
 from datetime import datetime
@@ -798,10 +797,22 @@ def generate():
             PAYMENT_TEXT_WIDTH
         )
 
+                # Large bold reminder shown under the scan instructions.
+        remark_lines = [
+            "请在 KPay 备注中填写您的微信名称",
+            "非常感谢！"
+        ]
+        font_remark = load_font(36, CHINESE_FONT_PATH)
+        REMARK_COLOR = "#A3263A"   # deep red
+        REMARK_GAP = 32
+        REMARK_LINE_HEIGHT = 54
+
         text_block_height = (
             len(payment_cn_lines) * 35
             + 12
             + len(payment_en_lines) * 25
+            + REMARK_GAP
+            + len(remark_lines) * REMARK_LINE_HEIGHT
         )
 
         text_start_y = (
@@ -837,6 +848,23 @@ def generate():
 
             text_start_y += 25
 
+        text_start_y += REMARK_GAP
+
+        for line in remark_lines:
+
+            # The outline in the same colour makes the text bold,
+            # since only the Regular font file is used.
+            draw.text(
+                (PAYMENT_TEXT_RIGHT, text_start_y),
+                line,
+                font=font_remark,
+                fill=REMARK_COLOR,
+                anchor="ra",
+                stroke_width=1,
+                stroke_fill=REMARK_COLOR
+            )
+
+            text_start_y += REMARK_LINE_HEIGHT
         # -------------------------------------------------
         # 15. LOAD AND DRAW KPAY QR IMAGE
         # -------------------------------------------------
