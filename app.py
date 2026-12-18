@@ -802,7 +802,7 @@ def generate():
             "温馨提示：麻烦转账后提供转账截图",
             "非常感谢！"
         ]
-        font_remark = load_font(36, CHINESE_FONT_PATH)
+        font_remark = load_font(32, CHINESE_FONT_PATH)
         REMARK_COLOR = "#ba3f53"   # deep red
         REMARK_GAP = 32
         REMARK_LINE_HEIGHT = 54
